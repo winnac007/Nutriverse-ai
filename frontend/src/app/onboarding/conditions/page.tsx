@@ -75,6 +75,7 @@ const JOURNEYS: Option[] = [
 const HEALTH_CONTEXT: Option[] = [
   { id: "diagnosed", label: "I have a diagnosed condition" },
   { id: "symptoms", label: "I've been noticing symptoms or concerns" },
+  { id: "none", label: "None of these — I feel fine / general wellness" },
 ];
 
 const CONDITIONS: Option[] = [
@@ -326,6 +327,9 @@ function isDigestive(symptoms: string[]) {
 function deriveConditions(answers: Answers) {
   const journey = asString(answers.journey);
   const healthContext = asString(answers.healthContext);
+  if (journey === "heal" && healthContext === "none") {
+    return ["general"];
+  }
   if (journey === "heal" && healthContext === "diagnosed") {
     const selected = asArray(answers.conditions).filter((id) => id !== "none");
     return selected.length ? selected : ["general"];

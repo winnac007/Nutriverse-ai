@@ -42,19 +42,74 @@ IMMUNITY_BOOSTERS = {"citrus", "lemon", "orange", "grapefruit", "bell pepper", "
 
 def _ingredient_names(recipe: Dict[str, Any]) -> set:
     names = set()
-    for ing in recipe.get("extendedIngredients", []):
-        name = (ing.get("name") or ing.get("nameClean") or "").lower()
-        if name: names.add(name)
-        for word in name.split():
-            if len(word) > 3: names.add(word)
+    raw_ings = recipe.get("extendedIngredients") or recipe.get("ingredients") or []
+    for ing in raw_ings:
+        if isinstance(ing, str):
+            text = ing.lower()
+        elif isinstance(ing, dict):
+            text = (ing.get("name") or ing.get("nameClean") or ing.get("original") or "").lower()
+        else:
+            continue
+        if text:
+            names.add(text)
+            for word in text.split():
+                cleaned = word.strip(".,()[]{}:;\"'")
+                if len(cleaned) > 3:
+                    names.add(cleaned)
     return names
 
+
 def _nutrition(recipe: Dict[str, Any]) -> Dict[str, float]:
-    out = {}
-    nutrients = recipe.get("nutrition", {}).get("nutrients") or recipe.get("nutritionInfo", {}).get("nutrients") or []
+    out: Dict[str, float] = {}
+    nutrients = (
+        recipe.get("nutrition", {}).get("nutrients")
+        or recipe.get("nutritionInfo", {}).get("nutrients")
+        or []
+    )
     for n in nutrients:
-        key = n.get("name", "").lower().replace(" ", "_")
-        out[key] = float(n.get("amount", 0))
+        if isinstance(n, dict):
+            key = str(n.get("name", "")).lower().replace(" ", "_")
+            if key and n.get("amount") is not None:
+                out[key] = float(n.get("amount", 0))
+
+    nutrition_block = recipe.get("nutrition") if isinstance(recipe.get("nutrition"), dict) else {}
+    flat_sources = [recipe, nutrition_block]
+    alias_map = {
+        "calories": "calories",
+        "calorie": "calories",
+        "kcal": "calories",
+        "protein": "protein",
+        "protein_g": "protein",
+        "carbs": "carbohydrates",
+        "carbs_g": "carbohydrates",
+        "carbohydrates": "carbohydrates",
+        "carbohydrate": "carbohydrates",
+        "fat": "fat",
+        "fat_g": "fat",
+        "total_fat": "fat",
+        "saturated_fat": "saturated_fat",
+        "saturated_fat_g": "saturated_fat",
+        "fiber": "fiber",
+        "fiber_g": "fiber",
+        "sugar": "sugar",
+        "sugar_g": "sugar",
+        "sodium": "sodium",
+        "sodium_mg": "sodium",
+        "potassium": "potassium",
+        "potassium_mg": "potassium",
+        "phosphorus": "phosphorus",
+        "phosphorus_mg": "phosphorus",
+        "cholesterol": "cholesterol",
+        "cholesterol_mg": "cholesterol",
+        "vitamin_c": "vitamin_c",
+        "zinc": "zinc",
+    }
+    for src in flat_sources:
+        for k, v in src.items():
+            if isinstance(v, (int, float)):
+                norm_key = alias_map.get(str(k).lower())
+                if norm_key and norm_key not in out:
+                    out[norm_key] = float(v)
     return out
 
 def tag_diabetes(recipe, ingredients, nutrition):
