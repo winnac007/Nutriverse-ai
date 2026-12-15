@@ -1,13 +1,18 @@
+import logging
 import urllib.parse
 from motor.motor_asyncio import AsyncIOMotorClient
 from app.core.config import settings
 
-def create_mongo_client(uri: str):
+logger = logging.getLogger(__name__)
+
+
+def create_mongo_client(uri: str | None):
     """Safely creates a Motor client, handling special characters in credentials."""
+    if not uri:
+        return None
     try:
         return AsyncIOMotorClient(uri)
     except Exception:
-        # If it fails, try to encode the password part
         if uri.startswith("mongodb") and "@" in uri:
             try:
                 prefix, rest = uri.split("://", 1)
@@ -22,5 +27,11 @@ def create_mongo_client(uri: str):
                 pass
         raise
 
-client = create_mongo_client(settings.MONGO_URL)
-db = client[settings.DB_NAME]
+
+try:
+    client = create_mongo_client(settings.MONGO_URL)
+    db = client[settings.DB_NAME] if client is not None else None
+except Exception as exc:
+    logger.warning("Failed to initialize MongoDB client on import: %s", exc)
+    client = None
+    db = None

@@ -51,10 +51,13 @@ logger = logging.getLogger(__name__)
 
 @app.on_event("startup")
 async def startup_event():
-    await db.professionals.create_index("email", unique=True, name="professional_email")
-    await db.passport_events.create_index(
-        [("user_id", 1), ("event_type", 1), ("target_id", 1)],
-        unique=True,
-        name="passport_event_identity",
-    )
+    try:
+        await db.professionals.create_index("email", unique=True, name="professional_email")
+        await db.passport_events.create_index(
+            [("user_id", 1), ("event_type", 1), ("target_id", 1)],
+            unique=True,
+            name="passport_event_identity",
+        )
+    except Exception as exc:
+        logger.warning("Skipping MongoDB index creation on startup: %s", exc)
     logger.info("NutriVerse API starting up in local data mode")
