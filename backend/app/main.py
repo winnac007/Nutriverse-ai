@@ -1,3 +1,5 @@
+import os
+from fastapi import HTTPException
 from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 from app.core.config import settings
@@ -58,6 +60,17 @@ async def startup_event():
             unique=True,
             name="passport_event_identity",
         )
-    except Exception as exc:
-        logger.warning("Skipping MongoDB index creation on startup: %s", exc)
-    logger.info("NutriVerse API starting up in local data mode")
+    except Exception:
+        if os.getenv("VERCEL") == "1":
+            raise RuntimeError("MongoDB index initialization failed") from None
+        logger.warning("MongoDB indexes unavailable")
+
+
+@app.get("/api/ready", include_in_schema=False)
+async def ready():
+    try:
+        # A ping alone can succeed without permission to read the app database.
+        await db.professionals.find_one({}, {"_id": 1})
+    except Exception:
+        raise HTTPException(status_code=503, detail="Database unavailable") from None
+    return {"ready": True}

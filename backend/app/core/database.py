@@ -31,7 +31,7 @@ def create_mongo_client(uri: str | None):
 try:
     client = create_mongo_client(settings.MONGO_URL)
     db = client[settings.DB_NAME] if client is not None else None
-except Exception as exc:
-    logger.warning("Failed to initialize MongoDB client on import: %s", exc)
+except Exception:
+    logger.warning("Failed to initialize MongoDB client")
     client = None
     db = None
