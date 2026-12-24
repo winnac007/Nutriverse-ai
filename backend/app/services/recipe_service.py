@@ -112,35 +112,42 @@ def _cache_key(params: Dict[str, Any]) -> str:
 
 async def fetch_personalized_recipes(user: Dict[str, Any], db) -> List[Dict[str, Any]]:
     """Fetch recipes from local MongoDB based on user preferences."""
-    prefs = user.get("preferences") or {}
-    query = {}
+    if db is None:
+        return []
 
-    # Cuisine filter
+    prefs = user.get("preferences") or {}
+    query: Dict[str, Any] = {}
+
     preferred_cuisines = prefs.get("cuisines", [])
     if preferred_cuisines:
-        # Map our cuisine names if needed, but here we assume they match or use text search
-        query["cuisine"] = {"$in": preferred_cuisines}
+        mapped_cuisines: List[str] = []
+        for c in preferred_cuisines:
+            mapped = APP_CUISINE_TO_SPOONACULAR.get(str(c).lower(), c)
+            for part in str(mapped).split(","):
+                part = part.strip()
+                if part and part not in mapped_cuisines:
+                    mapped_cuisines.append(part)
+        query["cuisine"] = {"$in": mapped_cuisines}
     else:
         loc_cuisine = _cuisine_from_location(user.get("location") or user.get("city"))
         if loc_cuisine:
             query["cuisine"] = loc_cuisine
 
-    # Dietary filter
-    dietary_type = user.get("dietary_type", "")
+    dietary_type = (user.get("dietary_type") or "").strip().lower()
     if dietary_type and dietary_type != "non-vegetarian":
-        query["diets"] = dietary_type
+        if dietary_type == "eggetarian":
+            query["diets"] = {"$in": ["eggetarian", "vegetarian"]}
+        else:
+            query["diets"] = dietary_type
 
-    # Allergy filter
     allergies = user.get("allergies") or []
     if allergies:
         query["intolerances"] = {"$nin": allergies}
 
-    # Cooking ability (time)
     cooking_ability = user.get("cooking_ability", "quick")
     max_time = COOKING_TO_MAX_TIME.get(cooking_ability, 30)
     query["cook_time"] = {"$lte": max_time}
 
-    # Disliked ingredients
     disliked = prefs.get("disliked_ingredients", [])
     if disliked:
         exclude = [d.split("/")[0].strip().lower() for d in disliked]
@@ -148,11 +155,11 @@ async def fetch_personalized_recipes(user: Dict[str, Any], db) -> List[Dict[str,
 
     try:
         cursor = db.recipes.find(query).sort("nutrition.calories", 1).limit(20)
-        recipes = await cursor.to_list(length=20)
-        return recipes
+        return await cursor.to_list(length=20)
     except Exception as exc:
         logger.error("Local recipe fetch error: %s", exc)
         return []
+
 
 async def search_recipes(
     query: Optional[str] = None, cuisine: Optional[str] = None,
@@ -164,38 +171,50 @@ async def search_recipes(
     if db is None:
         return []
 
-    mongo_query = {}
-    
+    mongo_query: Dict[str, Any] = {}
+
     if query:
         mongo_query["$text"] = {"$search": query}
-    
+
     if cuisine:
-        mongo_query["cuisine"] = cuisine
-    
+        mapped_cuisine = APP_CUISINE_TO_SPOONACULAR.get(cuisine.lower(), cuisine)
+        parts = [p.strip() for p in mapped_cuisine.split(",") if p.strip()]
+        mongo_query["cuisine"] = {"$in": parts} if len(parts) > 1 else parts[0]
+
     if diet:
-        mongo_query["diets"] = diet
-    
+        d_lower = diet.strip().lower()
+        if d_lower == "eggetarian":
+            mongo_query["diets"] = {"$in": ["eggetarian", "vegetarian"]}
+        else:
+            mongo_query["diets"] = d_lower
+
     if intolerances:
-        intol_list = intolerances.split(",")
+        intol_list = [i.strip() for i in intolerances.split(",") if i.strip()]
         mongo_query["intolerances"] = {"$nin": intol_list}
-    
+
     if maxReadyTime:
         mongo_query["cook_time"] = {"$lte": maxReadyTime}
 
-    # Special handling for categories
     if type == "healthcare":
-        mongo_query["nutrition.calories"] = {"$lte": 500} # Simple heuristic
+        mongo_query["nutrition.calories"] = {"$lte": 500}
     elif type == "fitness":
         mongo_query["nutrition.protein"] = {"$gte": 20}
     elif type:
         mongo_query["category"] = type
-    
+
     try:
-        # Featured (TheMealDB, real photos) surface first; Food.com long-tail after.
         cursor = db.recipes.find(mongo_query).sort("featured", -1).skip(offset).limit(number)
-        results = await cursor.to_list(length=number)
-        return results
+        return await cursor.to_list(length=number)
     except Exception as e:
+        if query and "$text" in mongo_query:
+            fallback_query = {k: v for k, v in mongo_query.items() if k != "$text"}
+            fallback_query["title"] = {"$regex": query, "$options": "i"}
+            try:
+                cursor = db.recipes.find(fallback_query).sort("featured", -1).skip(offset).limit(number)
+                return await cursor.to_list(length=number)
+            except Exception as fallback_exc:
+                logger.error("Local recipe fallback search error: %s", fallback_exc)
+                return []
         logger.error(f"Local recipe search error: {e}")
         return []
 

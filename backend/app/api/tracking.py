@@ -14,6 +14,29 @@ async def _resolve_recipe(recipe_id: str):
         if recipe.get("source") == "spoonacular":
             return normalize_spoonacular_recipe(recipe)
         return recipe
+
+    if db is not None and hasattr(db, "curated_recipes"):
+        curated = await db.curated_recipes.find_one({"id": recipe_id})
+        if curated:
+            return curated
+
+    if recipe_id.startswith("curated-"):
+        stripped_id = recipe_id.removeprefix("curated-")
+        recipe = await get_recipe_by_id(stripped_id, db)
+        if recipe:
+            return recipe
+        if db is not None and hasattr(db, "curated_recipes"):
+            curated = await db.curated_recipes.find_one({"id": stripped_id})
+            if curated:
+                return curated
+
+    if recipe_id.startswith("sp-"):
+        raw_num = recipe_id.removeprefix("sp-")
+        if raw_num.isdigit():
+            sp_recipe = await get_spoonacular_recipe_by_id(int(raw_num), db)
+            if sp_recipe:
+                return sp_recipe
+
     return None
 
 @router.post("/nutrition/log")
